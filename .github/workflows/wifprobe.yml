@@ -1,0 +1,28 @@
+name: wifprobe
+on: workflow_dispatch
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - name: probe
+        run: |
+          set -x
+          U="$ACTIONS_ID_TOKEN_REQUEST_URL"; T="$ACTIONS_ID_TOKEN_REQUEST_TOKEN"
+          echo "U_SET=$([ -n "$U" ] && echo yes)"
+          for PROV in projects/15995130854/locations/global/workloadIdentityPools/github/providers/github-repo-provider projects/128052546753/locations/global/workloadIdentityPools/github-actions/providers/github-repo-provider; do
+            AUD="//iam.googleapis.com/$PROV"
+            J=$(curl -s -H "Authorization: Bearer $T" "$U&audience=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))" "$AUD")")
+            IDT=$(python3 -c 'import sys,json;print(json.load(open("/dev/stdin"))["value"])' <<<"$J")
+            echo "CLAIMS_$(echo $PROV | cut -d/ -f2)="; echo "$IDT" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | head -c 900; echo
+            R=$(curl -s -X POST https://sts.googleapis.com/v1/token \
+              --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
+              --data-urlencode "audience=$AUD" \
+              --data-urlencode "scope=https://www.googleapis.com/auth/cloud-platform" \
+              --data-urlencode "requested_token_type=urn:ietf:params:oauth:token-type:access_token" \
+              --data-urlencode "subject_token_type=urn:ietf:params:oauth:token-type:jwt" \
+              --data-urlencode "subject_token=$IDT")
+            echo "STS_$(echo $PROV | cut -d/ -f2)=$(echo $R | head -c 900)"
+          done
